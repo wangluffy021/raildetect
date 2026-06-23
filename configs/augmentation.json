@@ -1,0 +1,8 @@
+{
+  "brightness_range": [0.6, 1.4],
+  "contrast_range": [0.6, 1.4],
+  "noise_prob": 0.3,
+  "erase_prob": 0.2,
+  "mixup_prob": 0.1,
+  "crop_scale_range": [0.5, 1.0]
+}

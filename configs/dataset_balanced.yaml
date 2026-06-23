@@ -1,0 +1,13 @@
+# Ultralytics YOLO 数据集配置文件 — 平衡版本
+# 由 scripts/balance_dataset.py 生成。
+
+path: dataset_yolo_balanced
+train: train/images
+val: val/images
+
+names:
+  0: pedestrian
+  1: falling_rock
+  2: landslide
+  3: wild_boar
+  4: fallen_tree

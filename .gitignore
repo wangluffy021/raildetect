@@ -1,0 +1,46 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Python packaging / virtual environments
+*.egg-info/
+*.egg
+dist/
+build/
+.venv/
+venv/
+.env
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Logs & temp
+*.log
+*.tmp
+
+# YOLO training runs
+runs/
+
+# Datasets (large data directories, not version controlled)
+data/
+dataset_yolo/
+dataset_yolo_balanced/
+
+# Temporary files
+.___temp/
+
+# Claude local settings
+.claude/settings.local.json

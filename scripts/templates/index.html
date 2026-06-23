@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rail Obstacle Detect</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+         background: #1a1a2e; color: #eee; min-height:100vh; }
+  .header { background: #16213e; padding: 20px 40px; border-bottom: 2px solid #0f3460;
+            display:flex; align-items:center; gap:20px; }
+  .header h1 { font-size: 1.4em; color: #e94560; }
+  .header .badge { background:#0f3460; padding:4px 12px; border-radius:12px; font-size:.8em; }
+  .container { max-width: 1400px; margin: 0 auto; padding: 30px 20px; display:flex; gap:30px; }
+  .panel { background: #16213e; border-radius: 12px; padding: 24px; }
+  .left { flex: 1; min-width: 350px; }
+  .right { flex: 1.5; min-width: 500px; }
+
+  .upload-zone { border: 2px dashed #0f3460; border-radius: 12px; padding: 50px 20px;
+                 text-align: center; cursor: pointer; transition: .3s; }
+  .upload-zone:hover, .upload-zone.dragover { border-color: #e94560; background: rgba(233,69,96,.05); }
+  .upload-zone p { color: #888; margin-top: 10px; }
+  .upload-zone .icon { font-size: 3em; }
+  #file-input { display:none; }
+
+  .preview-area { position:relative; min-height: 300px; display:flex; align-items:center;
+                  justify-content:center; background:#0d1117; border-radius:8px; overflow:hidden; }
+  .preview-area img { max-width:100%; max-height:500px; object-fit:contain; }
+  .placeholder { color:#555; font-size:1.1em; }
+
+  .thresholds { margin-top: 20px; display:flex; flex-wrap:wrap; gap:10px; }
+  .thresholds .tag { background:#0f3460; padding:6px 14px; border-radius:16px; font-size:.85em; }
+  .thresholds .tag span { color:#e94560; font-weight:bold; }
+
+  .result-stats { display:flex; gap:15px; margin-bottom: 20px; }
+  .stat { background: #0f3460; border-radius: 8px; padding: 12px 20px; text-align:center; }
+  .stat .num { font-size: 2em; font-weight:bold; color:#e94560; }
+  .stat .label { font-size:.8em; color:#888; }
+
+  .detection-list { max-height: 400px; overflow-y:auto; }
+  .detection-item { display:flex; align-items:center; gap:12px; padding:10px 12px;
+                    border-bottom:1px solid #0f3460; }
+  .detection-item .cls { padding:3px 10px; border-radius:10px; font-size:.8em; font-weight:bold;
+                         min-width:80px; text-align:center; }
+  .detection-item .conf { color:#888; font-size:.85em; min-width:65px; }
+  .detection-item .box-text { color:#aaa; font-size:.8em; }
+
+  .cls-0 { background:#4ecdc4; color:#000; } .cls-1 { background:#ff6b6b; color:#000; }
+  .cls-2 { background:#ffe66d; color:#000; } .cls-3 { background:#a8e6cf; color:#000; }
+  .cls-4 { background:#ffd93d; color:#000; }
+
+  @media (max-width: 900px) { .container { flex-direction:column; } }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🚂 Rail Obstacle Detect</h1>
+  <span class="badge">YOLOv8s</span>
+  <span class="badge">F1=0.510</span>
+</div>
+
+<div class="container">
+  <div class="panel left">
+    <div class="upload-zone" id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <div class="icon">📁</div>
+      <p>点击上传或拖拽图片到此处</p>
+      <p style="font-size:.75em;color:#555;">支持 jpg / png / bmp</p>
+    </div>
+    <input type="file" id="file-input" accept="image/*">
+    <div class="thresholds">
+      <span style="color:#888;font-size:.85em;">各类别阈值:</span>
+      {% for cid, name in classes.items() %}
+      <span class="tag">{{ name }} <span>{{ thresholds.get(cid, 0.25) }}</span></span>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="panel right">
+    <div id="result-container" style="display:none;">
+      <div class="result-stats">
+        <div class="stat"><div class="num" id="stat-count">0</div><div class="label">检出目标</div></div>
+        <div class="stat"><div class="num" id="stat-classes">0</div><div class="label">涉及类别</div></div>
+        <button onclick="downloadResult()" style="background:#e94560;border:none;color:#fff;
+          padding:8px 20px;border-radius:8px;cursor:pointer;">⬇ 下载结果</button>
+      </div>
+      <div class="preview-area" id="preview-area">
+        <img id="result-image" alt="detection result">
+      </div>
+      <div class="detection-list" id="detection-list" style="margin-top:20px;"></div>
+    </div>
+    <div id="placeholder" class="preview-area">
+      <span class="placeholder">← 上传图片查看检测结果</span>
+    </div>
+  </div>
+</div>
+
+<script>
+const CLASS_NAMES = {{ classes | tojson }};
+const CLASS_COLORS = ['#4ecdc4','#ff6b6b','#ffe66d','#a8e6cf','#ffd93d'];
+
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+const placeholder = document.getElementById('placeholder');
+const resultContainer = document.getElementById('result-container');
+const resultImage = document.getElementById('result-image');
+const detectionList = document.getElementById('detection-list');
+let lastResultImage = null;
+
+fileInput.addEventListener('change', e => {
+  if (e.target.files.length > 0) detect(e.target.files[0]);
+});
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.classList.remove('dragover');
+  if (e.dataTransfer.files.length > 0) detect(e.dataTransfer.files[0]);
+});
+
+async function detect(file) {
+  placeholder.style.display = 'none';
+  resultContainer.style.display = 'block';
+  resultImage.src = URL.createObjectURL(file);
+  document.getElementById('stat-count').textContent = '...';
+  document.getElementById('stat-classes').textContent = '...';
+
+  const formData = new FormData();
+  formData.append('image', file);
+  const resp = await fetch('/detect', { method:'POST', body:formData });
+  const data = await resp.json();
+
+  if (data.error) { alert(data.error); return; }
+  if (data.image_base64) {
+    const bytes = new Uint8Array(data.image_base64.match(/.{1,2}/g).map(b => parseInt(b, 16)));
+    const blob = new Blob([bytes], { type:'image/jpeg' });
+    resultImage.src = URL.createObjectURL(blob);
+    lastResultImage = blob;
+  }
+
+  document.getElementById('stat-count').textContent = data.count;
+  const uniq = new Set(data.detections.map(d => d.class));
+  document.getElementById('stat-classes').textContent = uniq.size;
+
+  detectionList.innerHTML = data.detections.length === 0
+    ? '<div style="text-align:center;padding:30px;color:#555;">未检出目标</div>'
+    : data.detections.map((d, i) => `
+      <div class="detection-item">
+        <span style="color:#888;min-width:30px;">#${i+1}</span>
+        <span class="cls cls-${CLASS_NAMES[d.class] ? Object.keys(CLASS_NAMES).find(k => CLASS_NAMES[k]===d.class) : ''}">${d.class}</span>
+        <span class="conf">${(d.confidence*100).toFixed(1)}%</span>
+        <span class="box-text">[${d.box[0]}, ${d.box[1]}, ${d.box[2]}, ${d.box[3]}]</span>
+      </div>`).join('');
+}
+
+function downloadResult() {
+  if (lastResultImage) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(lastResultImage);
+    a.download = 'detected.jpg'; a.click();
+  }
+}
+</script>
+</body>
+</html>
